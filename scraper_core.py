@@ -14,6 +14,7 @@ from bs4 import BeautifulSoup
 import re
 from census_api import CensusAPI
 from avvo_scraper import AvvoScraper
+from data_providers import ProviderManager, MockDataProvider, AvvoProvider
 
 class LawyerScraper:
     """Main scraper class for collecting lawyer data"""
@@ -31,8 +32,16 @@ class LawyerScraper:
         # Initialize Census API for income data
         self.census_api = CensusAPI()
         
-        # Initialize Avvo scraper
+        # Initialize data providers
+        self.provider_manager = ProviderManager()
+        
+        # Add mock provider (enabled by default for testing)
+        self.provider_manager.add_provider(MockDataProvider())
+        
+        # Add Avvo provider (disabled by default due to blocking)
         self.avvo_scraper = AvvoScraper(self.session)
+        avvo_provider = AvvoProvider(self.avvo_scraper)
+        self.provider_manager.add_provider(avvo_provider)
         
         # Load existing data for deduplication
         self.load_existing_data()
@@ -140,16 +149,30 @@ class LawyerScraper:
                 retry_count = 0
                 while retry_count < self.max_retries:
                     try:
-                        print(f"Processing {location_str} on {site} (total scraped so far: {total_scraped})")
+                        print(f"Processing {location_str} (total scraped so far: {total_scraped})")
                         
-                        if site == "www.avvo.com":
-                            scraped_count = self.scrape_avvo(location_str)
-                            total_scraped += scraped_count
-                            logging.info(f"Scraped {scraped_count} lawyers from {location_str}")
-                            print(f"✓ Successfully scraped {scraped_count} lawyers from {location_str}")
-                        else:
-                            logging.warning(f"No scraper implemented for {site}")
-                            print(f"⚠ No scraper implemented for {site}")
+                        # Use provider manager instead of site-specific logic
+                        city, state = location['city'], location['state']
+                        lawyers = self.provider_manager.search_all_providers(city, state)
+                        
+                        scraped_count = 0
+                        for lawyer in lawyers:
+                            # Try to extract email if not found
+                            if lawyer['Email Address'] == 'email not found' and lawyer['Website']:
+                                email = self.extract_email_from_website(lawyer['Website'])
+                                if email:
+                                    lawyer['Email Address'] = email
+                            
+                            # Add lawyer if not duplicate
+                            if self.add_lawyer(lawyer):
+                                scraped_count += 1
+                                logging.info(f"Added lawyer: {lawyer['Name']} - {lawyer['Organization Name']}")
+                            else:
+                                logging.debug(f"Skipped duplicate: {lawyer['Name']} - {lawyer['Organization Name']}")
+                        
+                        total_scraped += scraped_count
+                        logging.info(f"Scraped {scraped_count} lawyers from {location_str}")
+                        print(f"✓ Successfully scraped {scraped_count} lawyers from {location_str}")
                         
                         # Rate limiting delay
                         time.sleep(self.base_delay)
@@ -157,7 +180,7 @@ class LawyerScraper:
                         
                     except Exception as e:
                         retry_count += 1
-                        logging.error(f"Error scraping {location_str} on {site} (attempt {retry_count}/{self.max_retries}): {e}")
+                        logging.error(f"Error scraping {location_str} (attempt {retry_count}/{self.max_retries}): {e}")
                         print(f"✗ Error on attempt {retry_count}/{self.max_retries} for {location_str}: {e}")
                         
                         if retry_count < self.max_retries:
