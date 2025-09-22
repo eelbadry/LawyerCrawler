@@ -56,10 +56,11 @@ class JustiaScraper:
                 'Location': location
             }
             
-            # Extract lawyer name - Justia typically uses h3 or h2 headings
-            name_element = lawyer_element.find(['h2', 'h3', 'h4', 'a'], class_=re.compile(r'name|title|lawyer', re.I))
+            # Extract lawyer name - look for lawyer profile links first
+            name_element = lawyer_element.find('a', href=re.compile(r'/lawyer/.*'))
             if not name_element:
-                name_element = lawyer_element.find('a', href=re.compile(r'/lawyers/.*'))
+                # Fallback to headings or bold text that might contain names
+                name_element = lawyer_element.find(['h1', 'h2', 'h3', 'h4', 'strong', 'b'])
             
             if name_element:
                 lawyer_data['Name'] = name_element.get_text(strip=True)
@@ -74,10 +75,13 @@ class JustiaScraper:
                 if firm_text:
                     lawyer_data['Organization Name'] = firm_text.strip()
             
-            # Extract phone number
-            phone_element = lawyer_element.find(['a', 'span', 'div'], href=re.compile(r'tel:'), class_=re.compile(r'phone', re.I))
+            # Extract phone number - look for tel: links first (most reliable)
+            phone_element = lawyer_element.find('a', href=re.compile(r'tel:'))
             if not phone_element:
-                phone_element = lawyer_element.find(text=re.compile(r'\(\d{3}\)\s?\d{3}-\d{4}|\d{3}-\d{3}-\d{4}'))
+                # Search for phone patterns in text
+                phone_text_elem = lawyer_element.find(text=re.compile(r'\(\d{3}\)\s?\d{3}-\d{4}|\d{3}-\d{3}-\d{4}'))
+                if phone_text_elem:
+                    phone_element = phone_text_elem
             
             if phone_element:
                 phone_text = str(phone_element)
@@ -85,8 +89,8 @@ class JustiaScraper:
                 if phone_match:
                     lawyer_data['Phone Number'] = phone_match.group(0)
             
-            # Extract profile URL/website
-            profile_link = lawyer_element.find('a', href=re.compile(r'/lawyers/.*'))
+            # Extract profile URL/website - use the main lawyer profile link
+            profile_link = lawyer_element.find('a', href=re.compile(r'/lawyer/.*'))
             if profile_link:
                 profile_url = profile_link.get('href')
                 if profile_url and not profile_url.startswith('http'):
@@ -140,34 +144,29 @@ class JustiaScraper:
             
             soup = BeautifulSoup(response.content, 'html.parser')
             
-            # Find lawyer listings - Justia typically uses specific container classes
+            # Find lawyer listings - based on debug analysis of actual Justia structure
             lawyer_containers = []
             
-            # Try different possible container classes/selectors for Justia
-            selectors = [
-                'div[class*="lawyer"]',
-                'div[class*="attorney"]', 
-                'div[class*="listing"]',
-                'div[class*="profile"]',
-                '.lawyer-item',
-                '.attorney-listing',
-                '.profile-card'
-            ]
+            # Look for lawyer profile links (debug showed 156 of these)
+            profile_links = soup.find_all('a', href=re.compile(r'/lawyer/.*'))
+            logging.info(f"Found {len(profile_links)} lawyer profile links")
             
-            for selector in selectors:
-                elements = soup.select(selector)
-                if elements:
-                    lawyer_containers.extend(elements)
-                    break
-            
-            # If specific selectors don't work, look for divs containing lawyer-like links
-            if not lawyer_containers:
-                profile_links = soup.find_all('a', href=re.compile(r'/lawyers/.*'))
-                for link in profile_links:
-                    # Get the parent container that likely has all the lawyer info
-                    container = link.find_parent(['div', 'article', 'section'])
-                    if container and container not in lawyer_containers:
+            # Get unique parent containers for each lawyer
+            seen_containers = set()
+            for link in profile_links:
+                # Find the main container - could be a div with specific structure
+                container = link.find_parent(['div', 'article', 'section'])
+                if container and id(container) not in seen_containers:
+                    # Look for containers that seem to have lawyer info (phone, name, etc.)
+                    container_text = container.get_text()
+                    if ('immigration' in container_text.lower() or 
+                        'lawyer' in container_text.lower() or 
+                        'attorney' in container_text.lower() or
+                        re.search(r'\(\d{3}\)\s?\d{3}-\d{4}', container_text)):  # Has phone number
                         lawyer_containers.append(container)
+                        seen_containers.add(id(container))
+            
+            logging.info(f"Found {len(lawyer_containers)} unique lawyer containers")
             
             # Extract data from each container
             for container in lawyer_containers[:20]:  # Limit to first 20 results
