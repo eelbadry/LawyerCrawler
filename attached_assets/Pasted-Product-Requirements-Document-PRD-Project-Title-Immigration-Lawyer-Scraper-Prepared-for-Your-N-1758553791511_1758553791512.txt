@@ -1,0 +1,127 @@
+Product Requirements Document (PRD)
+
+Project Title: Immigration Lawyer Scraper
+Prepared for: [Your Name]
+Platform: Replit (using vibe coding)
+
+1. Purpose
+
+The purpose of this application is to scrape immigration lawyer information from multiple websites and compile results into a structured CSV file (lawyers-scraped.csv). The system will allow for easy expansion to new sites and search locations, while providing transparency into the scraping process.
+
+2. Users
+
+Primary user: Application creator/maintainer
+
+Secondary users (future): Analysts, marketers, or researchers interested in immigration lawyer data
+
+3. Data Inputs
+3.1 Sites to Scrape (sites-to-scrape.csv)
+
+Format: One website per row (e.g., www.avvo.com)
+
+Starting point: Avvo (www.avvo.com)
+
+Expansion: Additional sites can be appended in the future
+
+3.2 Locations of Interest (locations-of-interest.csv)
+
+Format: Each row contains a city/town and state (e.g., Cary, NC)
+
+Pre-population: File will start with the top 20 most populous cities/towns in NC and NY.
+
+Sorting: Before scraping, locations will be ranked and processed in order of average household income (from Census ACS data or similar source).
+
+4. Data Outputs
+4.1 Lawyers Scraped (lawyers-scraped.csv)
+
+Each row = one lawyer record. Deduplicate persistently across all runs (lowest CPU cost method).
+Columns required:
+
+Name
+
+Organization Name
+
+Phone Number
+
+Email Address (if not available, record as email not found)
+
+Website
+
+Location (the search location used, e.g., Cary, NC)
+
+5. Features
+5.1 Website Scraping
+
+For each entry in sites-to-scrape.csv:
+
+Navigate to search function.
+
+Select “Immigration” as lawyer type.
+
+Input each location from locations-of-interest.csv (sorted by household income).
+
+Scrape all returned lawyers across up to 3 pages of results (if there are more than 3).
+
+Deduplicate across past and current runs.
+
+5.2 Email Capture
+
+Capture any emails directly listed on the search site.
+
+If missing, follow links to the lawyer’s external website and attempt extraction.
+
+If none found, log as email not found.
+
+5.3 Progress Tracking
+
+Console output showing:
+
+Current site being scraped
+
+Current location being processed
+
+Number of lawyers scraped so far
+
+5.4 Error Handling
+
+Retry failed scrapes up to 3 times.
+
+Each failure logged with URL, site, and location for later debugging.
+
+Failed searches do not halt the overall process.
+
+5.5 Rate Limiting
+
+Insert a 3-second delay between requests to reduce the risk of IP blocks.
+
+6. Technical Requirements
+
+Language/Framework: Python (running on Replit with vibe coding)
+
+Libraries:
+
+requests, beautifulsoup4 for static scraping
+
+selenium for dynamic content (Avvo may require it)
+
+pandas for CSV handling
+
+time for request delays
+
+File Storage:
+
+sites-to-scrape.csv
+
+locations-of-interest.csv
+
+lawyers-scraped.csv
+
+7. Scalability / Future Expansion
+
+Add new sites by appending to sites-to-scrape.csv and implementing a scraping module for each.
+
+Add new states by appending to locations-of-interest.csv.
+
+Optionally expand to practice areas beyond immigration law.
+
+Add scheduled automation later (e.g., weekly runs).
