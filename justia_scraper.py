@@ -1,0 +1,213 @@
+"""
+Justia-specific scraper implementation for immigration lawyers
+Justia is more accessible than Avvo and has 12M+ monthly visitors
+"""
+
+import re
+import time
+import logging
+import requests
+from typing import Dict, List, Optional
+from bs4 import BeautifulSoup
+from urllib.parse import urljoin, urlparse
+
+class JustiaScraper:
+    """Scraper specifically for Justia.com immigration lawyer listings"""
+    
+    def __init__(self, session: requests.Session):
+        self.session = session
+        self.base_url = "https://lawyers.justia.com"
+        
+        # Update session with realistic headers
+        self.session.headers.update({
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36',
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,image/apng,*/*;q=0.8',
+            'Accept-Language': 'en-US,en;q=0.9',
+            'Accept-Encoding': 'gzip, deflate, br',
+            'DNT': '1',
+            'Connection': 'keep-alive',
+            'Upgrade-Insecure-Requests': '1',
+            'Cache-Control': 'no-cache',
+            'Pragma': 'no-cache',
+            'Referer': 'https://www.google.com/'
+        })
+        
+    def format_city_for_url(self, city: str) -> str:
+        """Format city name for Justia URL (lowercase, dashes)"""
+        return city.lower().replace(' ', '-').replace('_', '-')
+    
+    def build_search_url(self, city: str, state: str) -> str:
+        """Build Justia immigration lawyer search URL for a location"""
+        formatted_city = self.format_city_for_url(city)
+        state_lower = state.lower()
+        # Justia URL format: /lawyers/immigration-law/{state}/{city}
+        return f"{self.base_url}/lawyers/immigration-law/{state_lower}/{formatted_city}"
+    
+    def extract_lawyer_data(self, lawyer_element, location: str) -> Optional[Dict[str, str]]:
+        """Extract lawyer data from a BeautifulSoup element"""
+        try:
+            lawyer_data = {
+                'Name': '',
+                'Organization Name': '',
+                'Phone Number': '',
+                'Email Address': 'email not found',
+                'Website': '',
+                'Address': '',
+                'Location': location
+            }
+            
+            # Extract lawyer name - Justia typically uses h3 or h2 headings
+            name_element = lawyer_element.find(['h2', 'h3', 'h4', 'a'], class_=re.compile(r'name|title|lawyer', re.I))
+            if not name_element:
+                name_element = lawyer_element.find('a', href=re.compile(r'/lawyers/.*'))
+            
+            if name_element:
+                lawyer_data['Name'] = name_element.get_text(strip=True)
+            
+            # Extract organization/firm name
+            firm_element = lawyer_element.find(['div', 'span', 'p'], class_=re.compile(r'firm|company|practice', re.I))
+            if firm_element:
+                lawyer_data['Organization Name'] = firm_element.get_text(strip=True)
+            else:
+                # Sometimes firm name is in a different structure
+                firm_text = lawyer_element.find(text=re.compile(r'Law|Attorney|Legal|Firm|PLLC|LLC|PC|PA'))
+                if firm_text:
+                    lawyer_data['Organization Name'] = firm_text.strip()
+            
+            # Extract phone number
+            phone_element = lawyer_element.find(['a', 'span', 'div'], href=re.compile(r'tel:'), class_=re.compile(r'phone', re.I))
+            if not phone_element:
+                phone_element = lawyer_element.find(text=re.compile(r'\(\d{3}\)\s?\d{3}-\d{4}|\d{3}-\d{3}-\d{4}'))
+            
+            if phone_element:
+                phone_text = str(phone_element)
+                phone_match = re.search(r'\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}', phone_text)
+                if phone_match:
+                    lawyer_data['Phone Number'] = phone_match.group(0)
+            
+            # Extract profile URL/website
+            profile_link = lawyer_element.find('a', href=re.compile(r'/lawyers/.*'))
+            if profile_link:
+                profile_url = profile_link.get('href')
+                if profile_url and not profile_url.startswith('http'):
+                    profile_url = urljoin(self.base_url, profile_url)
+                lawyer_data['Website'] = profile_url
+            
+            # Extract address information - look for address patterns
+            element_text = lawyer_element.get_text()
+            address_patterns = [
+                r'\d+\s+[A-Za-z\s]+(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Way|Lane|Ln|Court|Ct|Circle|Cir|Plaza|Plz)\s*(?:,\s*Suite\s*\w+)?\s*,\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}',
+                r'\d+\s+[A-Za-z\s]+,\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}',
+                r'[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}'
+            ]
+            
+            for pattern in address_patterns:
+                address_match = re.search(pattern, element_text)
+                if address_match:
+                    lawyer_data['Address'] = address_match.group(0).strip()
+                    break
+            
+            # Only return if we have at least a name
+            if lawyer_data['Name']:
+                # Use name as organization if no organization found
+                if not lawyer_data['Organization Name']:
+                    lawyer_data['Organization Name'] = lawyer_data['Name']
+                return lawyer_data
+            
+        except Exception as e:
+            logging.warning(f"Error extracting lawyer data: {e}")
+        
+        return None
+    
+    def scrape_page(self, url: str, location: str) -> List[Dict[str, str]]:
+        """Scrape a single page of Justia results"""
+        lawyers = []
+        
+        try:
+            logging.info(f"Fetching {url}")
+            # Add delay to be respectful
+            time.sleep(3)  
+            response = self.session.get(url, timeout=30)
+            
+            if response.status_code == 403:
+                logging.warning(f"Access denied (403) for {url}, Justia may be blocking automated requests")
+                return []
+            elif response.status_code == 404:
+                logging.warning(f"Page not found (404) for {url}, location may not have listings")
+                return []
+                
+            response.raise_for_status()
+            
+            soup = BeautifulSoup(response.content, 'html.parser')
+            
+            # Find lawyer listings - Justia typically uses specific container classes
+            lawyer_containers = []
+            
+            # Try different possible container classes/selectors for Justia
+            selectors = [
+                'div[class*="lawyer"]',
+                'div[class*="attorney"]', 
+                'div[class*="listing"]',
+                'div[class*="profile"]',
+                '.lawyer-item',
+                '.attorney-listing',
+                '.profile-card'
+            ]
+            
+            for selector in selectors:
+                elements = soup.select(selector)
+                if elements:
+                    lawyer_containers.extend(elements)
+                    break
+            
+            # If specific selectors don't work, look for divs containing lawyer-like links
+            if not lawyer_containers:
+                profile_links = soup.find_all('a', href=re.compile(r'/lawyers/.*'))
+                for link in profile_links:
+                    # Get the parent container that likely has all the lawyer info
+                    container = link.find_parent(['div', 'article', 'section'])
+                    if container and container not in lawyer_containers:
+                        lawyer_containers.append(container)
+            
+            # Extract data from each container
+            for container in lawyer_containers[:20]:  # Limit to first 20 results
+                lawyer_data = self.extract_lawyer_data(container, location)
+                if lawyer_data:
+                    lawyers.append(lawyer_data)
+            
+            logging.info(f"Found {len(lawyers)} lawyers on Justia page")
+            
+        except requests.exceptions.RequestException as e:
+            logging.error(f"Request error for {url}: {e}")
+        except Exception as e:
+            logging.error(f"Error scraping Justia page {url}: {e}")
+        
+        return lawyers
+    
+    def scrape_location(self, city: str, state: str, max_pages: int = 1) -> List[Dict[str, str]]:
+        """Scrape immigration lawyers from Justia for a specific location"""
+        all_lawyers = []
+        location = f"{city}, {state}"
+        
+        for page in range(1, max_pages + 1):
+            if page == 1:
+                url = self.build_search_url(city, state)
+            else:
+                # Justia pagination typically adds ?page=N
+                base_url = self.build_search_url(city, state)
+                url = f"{base_url}?page={page}"
+            
+            lawyers = self.scrape_page(url, location)
+            
+            if not lawyers:
+                logging.info(f"No lawyers found on page {page}, stopping pagination")
+                break
+                
+            all_lawyers.extend(lawyers)
+            
+            # If we got fewer lawyers than expected, there might not be more pages
+            if len(lawyers) < 10:  # Assume pages typically have 10+ results
+                break
+        
+        logging.info(f"Total lawyers found for {location}: {len(all_lawyers)}")
+        return all_lawyers

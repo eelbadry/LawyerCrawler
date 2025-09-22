@@ -15,6 +15,8 @@ import re
 from census_api import CensusAPI
 from avvo_scraper import AvvoScraper
 from data_providers import ProviderManager, MockDataProvider, AvvoProvider
+from justia_provider import JustiaProvider
+from justia_scraper import JustiaScraper
 
 class LawyerScraper:
     """Main scraper class for collecting lawyer data"""
@@ -35,13 +37,20 @@ class LawyerScraper:
         # Initialize data providers
         self.provider_manager = ProviderManager()
         
-        # Add mock provider (enabled by default for testing)
-        self.provider_manager.add_provider(MockDataProvider())
+        # Add mock provider (disabled - user wants real data)
+        # self.provider_manager.add_provider(MockDataProvider())
         
-        # Add Avvo provider (disabled by default due to blocking)
+        # Add Avvo provider (disabled due to 403 blocking)
         self.avvo_scraper = AvvoScraper(self.session)
         avvo_provider = AvvoProvider(self.avvo_scraper)
+        # avvo_provider.enable()  # Disabled due to 403 errors
         self.provider_manager.add_provider(avvo_provider)
+        
+        # Add Justia provider (enabled - more accessible alternative)
+        self.justia_scraper = JustiaScraper(self.session)
+        justia_provider = JustiaProvider(self.justia_scraper)
+        justia_provider.enable()  # Enable Justia for real data
+        self.provider_manager.add_provider(justia_provider)
         
         # Load existing data for deduplication
         self.load_existing_data()
