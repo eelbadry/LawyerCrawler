@@ -63,7 +63,31 @@ class JustiaScraper:
                 name_element = lawyer_element.find(['h1', 'h2', 'h3', 'h4', 'strong', 'b'])
             
             if name_element:
-                lawyer_data['Name'] = name_element.get_text(strip=True)
+                name_text = name_element.get_text(strip=True)
+                # Filter out common CTA/link text that isn't a lawyer name
+                cta_patterns = [
+                    r'^read more.*$', r'^view.*profile.*$', r'^view.*lawyer.*$', 
+                    r'^profile$', r'^website$', r'^contact.*$', r'^call.*$',
+                    r'^email.*$', r'^save$', r'^compare$', r'^show.*$',
+                    r'^top rated.*\d+/\d+$', r'^premium$', r'^lawyer$'
+                ]
+                
+                is_cta = any(re.match(pattern, name_text, re.IGNORECASE) for pattern in cta_patterns)
+                if not is_cta and len(name_text) > 2:  # Valid lawyer names are longer than 2 chars
+                    # Clean up name by removing common suffixes and descriptors
+                    cleaned_name = name_text
+                    # Remove rating suffixes like "- Top Rated Lawyer 10/10"
+                    cleaned_name = re.sub(r'\s*-\s*Top Rated Lawyer \d+/\d+.*$', '', cleaned_name, flags=re.IGNORECASE)
+                    # Remove location/title suffixes like "- Cary, NC Immigration Attorney"
+                    cleaned_name = re.sub(r'\s*-\s*[A-Za-z\s]+,\s*[A-Z]{2}\s+Immigration\s+(Attorney|Lawyer).*$', '', cleaned_name, flags=re.IGNORECASE)
+                    # Remove "with X years" suffixes  
+                    cleaned_name = re.sub(r'\s*-\s*.* with \d+ years.*$', '', cleaned_name, flags=re.IGNORECASE)
+                    # Remove other common suffixes
+                    cleaned_name = re.sub(r'\s*-\s*(Attorney|Lawyer|Esq\.?).*$', '', cleaned_name, flags=re.IGNORECASE)
+                    
+                    # Only accept if it looks like a real name (contains letters and common name characters)
+                    if re.match(r'^[A-Za-z\s\.\-\']+$', cleaned_name.strip()) and len(cleaned_name.strip()) > 2:
+                        lawyer_data['Name'] = cleaned_name.strip()
             
             # Extract organization/firm name
             firm_element = lawyer_element.find(['div', 'span', 'p'], class_=re.compile(r'firm|company|practice', re.I))
@@ -97,22 +121,38 @@ class JustiaScraper:
                     profile_url = urljoin(self.base_url, profile_url)
                 lawyer_data['Website'] = profile_url
             
-            # Extract address information - look for address patterns
+            # Extract address information - look for structured address data
             element_text = lawyer_element.get_text()
+            
+            # More comprehensive patterns for Justia's address format
             address_patterns = [
-                r'\d+\s+[A-Za-z\s]+(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Way|Lane|Ln|Court|Ct|Circle|Cir|Plaza|Plz)\s*(?:,\s*Suite\s*\w+)?\s*,\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}',
-                r'\d+\s+[A-Za-z\s]+,\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}',
-                r'[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}'
+                # Pattern for address with pipe separator: "5540 Centerview Drive | Suite 200 Raleigh, NC 27606"
+                r'(\d+\s+[A-Za-z\s]+(?:Drive|Dr|Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Way|Lane|Ln|Court|Ct|Circle|Cir|Plaza|Plz|Parkway|Pkwy))\s*\|\s*(?:Suite|Ste\.?|Unit|#)\s*\w+\s*([A-Za-z\s]+),\s*([A-Z]{2})\s*(\d{5}(?:-\d{4})?)',
+                # Pattern with comma-separated suite: "123 Main Street, Suite 100, Raleigh, NC 27601"
+                r'(\d+\s+[A-Za-z\s]+(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Way|Lane|Ln|Court|Ct|Circle|Cir|Plaza|Plz|Parkway|Pkwy))\s*,\s*(?:Suite|Ste\.?|Unit|#)\s*\w+\s*,\s*([A-Za-z\s]+),\s*([A-Z]{2})\s*(\d{5}(?:-\d{4})?)',
+                # Simple street address: "123 Main Street, Raleigh, NC 27601"  
+                r'(\d+\s+[A-Za-z\s]+(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Way|Lane|Ln|Court|Ct|Circle|Cir|Plaza|Plz|Parkway|Pkwy))\s*,\s*([A-Za-z\s]+),\s*([A-Z]{2})\s*(\d{5}(?:-\d{4})?)',
+                # PO Box format: "PO Box 123, Raleigh, NC 27601"
+                r'(P\.?O\.?\s*Box\s+\d+)\s*,\s*([A-Za-z\s]+),\s*([A-Z]{2})\s*(\d{5}(?:-\d{4})?)',
+                # City, State ZIP only (last resort)
+                r'([A-Za-z\s]+),\s*([A-Z]{2})\s*(\d{5}(?:-\d{4})?)'
             ]
             
             for pattern in address_patterns:
-                address_match = re.search(pattern, element_text)
+                address_match = re.search(pattern, element_text, re.IGNORECASE)
                 if address_match:
-                    lawyer_data['Address'] = address_match.group(0).strip()
+                    # Clean up the address - handle the pipe separator for suite
+                    address_str = address_match.group(0).strip()
+                    # Replace pipe separators with commas for better formatting
+                    address_str = re.sub(r'\s*\|\s*', ', ', address_str)
+                    # Normalize suite/unit formatting
+                    address_str = re.sub(r'\b(Ste|Suite|Unit|#)\.?\s*', 'Suite ', address_str, flags=re.IGNORECASE)
+                    lawyer_data['Address'] = address_str
+                    logging.info(f"Extracted address: {address_str}")
                     break
             
-            # Only return if we have at least a name
-            if lawyer_data['Name']:
+            # Only return if we have a valid lawyer name (not empty and not CTA text)
+            if lawyer_data['Name'] and lawyer_data['Name'].strip():
                 # Use name as organization if no organization found
                 if not lawyer_data['Organization Name']:
                     lawyer_data['Organization Name'] = lawyer_data['Name']
