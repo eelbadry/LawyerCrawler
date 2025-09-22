@@ -12,6 +12,8 @@ from typing import List, Dict, Any, Optional
 from urllib.parse import urljoin
 from bs4 import BeautifulSoup
 import re
+from census_api import CensusAPI
+from avvo_scraper import AvvoScraper
 
 class LawyerScraper:
     """Main scraper class for collecting lawyer data"""
@@ -25,6 +27,12 @@ class LawyerScraper:
         self.session.headers.update({
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
         })
+        
+        # Initialize Census API for income data
+        self.census_api = CensusAPI()
+        
+        # Initialize Avvo scraper
+        self.avvo_scraper = AvvoScraper(self.session)
         
         # Load existing data for deduplication
         self.load_existing_data()
@@ -87,8 +95,7 @@ class LawyerScraper:
         return sites
     
     def get_locations_sorted_by_income(self) -> List[Dict[str, str]]:
-        """Get locations sorted by household income (placeholder for now)"""
-        # TODO: Implement Census API integration
+        """Get locations sorted by household income using Census Bureau API"""
         locations = []
         try:
             with open('locations-of-interest.csv', 'r') as file:
@@ -97,8 +104,14 @@ class LawyerScraper:
                     locations.append({'city': row['city'], 'state': row['state']})
         except FileNotFoundError:
             logging.error("locations-of-interest.csv not found")
+            return []
         
-        # For now, return as-is. Will implement income sorting later
+        # Sort locations by household income using Census API
+        if locations:
+            logging.info("Sorting locations by household income...")
+            sorted_locations = self.census_api.sort_locations_by_income(locations)
+            return sorted_locations
+        
         return locations
     
     def run_scraping_process(self):
@@ -123,29 +136,103 @@ class LawyerScraper:
                 location_str = f"{location['city']}, {location['state']}"
                 logging.info(f"Processing location: {location_str}")
                 
-                try:
-                    if site == "www.avvo.com":
-                        scraped_count = self.scrape_avvo(location_str)
-                        total_scraped += scraped_count
-                        logging.info(f"Scraped {scraped_count} lawyers from {location_str}")
-                    else:
-                        logging.warning(f"No scraper implemented for {site}")
-                    
-                    # Rate limiting delay
-                    time.sleep(self.base_delay)
-                    
-                except Exception as e:
-                    logging.error(f"Error scraping {location_str} on {site}: {e}")
-                    continue
+                # Retry logic with max_retries
+                retry_count = 0
+                while retry_count < self.max_retries:
+                    try:
+                        print(f"Processing {location_str} on {site} (total scraped so far: {total_scraped})")
+                        
+                        if site == "www.avvo.com":
+                            scraped_count = self.scrape_avvo(location_str)
+                            total_scraped += scraped_count
+                            logging.info(f"Scraped {scraped_count} lawyers from {location_str}")
+                            print(f"✓ Successfully scraped {scraped_count} lawyers from {location_str}")
+                        else:
+                            logging.warning(f"No scraper implemented for {site}")
+                            print(f"⚠ No scraper implemented for {site}")
+                        
+                        # Rate limiting delay
+                        time.sleep(self.base_delay)
+                        break  # Success, exit retry loop
+                        
+                    except Exception as e:
+                        retry_count += 1
+                        logging.error(f"Error scraping {location_str} on {site} (attempt {retry_count}/{self.max_retries}): {e}")
+                        print(f"✗ Error on attempt {retry_count}/{self.max_retries} for {location_str}: {e}")
+                        
+                        if retry_count < self.max_retries:
+                            wait_time = retry_count * 2  # Exponential backoff
+                            logging.info(f"Retrying in {wait_time} seconds...")
+                            time.sleep(wait_time)
+                        else:
+                            logging.error(f"Failed to scrape {location_str} after {self.max_retries} attempts")
+                            print(f"✗ Failed to scrape {location_str} after {self.max_retries} attempts")
         
         logging.info(f"Total lawyers scraped: {total_scraped}")
         self.save_data()
     
     def scrape_avvo(self, location: str) -> int:
         """Avvo-specific scraper implementation"""
-        # This is a placeholder implementation
-        # TODO: Implement actual Avvo scraping logic
         logging.info(f"Scraping Avvo for immigration lawyers in {location}")
         
-        # Placeholder: return 0 for now
-        return 0
+        try:
+            # Parse city and state from location string
+            city, state = location.split(', ')
+            
+            # Scrape lawyers from Avvo
+            lawyers = self.avvo_scraper.scrape_location(city, state, max_pages=3)
+            
+            scraped_count = 0
+            for lawyer in lawyers:
+                # Try to extract email if not found
+                if lawyer['Email Address'] == 'email not found' and lawyer['Website']:
+                    email = self.extract_email_from_website(lawyer['Website'])
+                    if email:
+                        lawyer['Email Address'] = email
+                
+                # Add lawyer if not duplicate
+                if self.add_lawyer(lawyer):
+                    scraped_count += 1
+                    logging.info(f"Added lawyer: {lawyer['Name']} - {lawyer['Organization Name']}")
+                else:
+                    logging.debug(f"Skipped duplicate: {lawyer['Name']} - {lawyer['Organization Name']}")
+            
+            return scraped_count
+            
+        except ValueError:
+            logging.error(f"Invalid location format: {location}")
+            return 0
+        except Exception as e:
+            logging.error(f"Error scraping Avvo for {location}: {e}")
+            return 0
+    
+    def extract_email_from_website(self, website_url: str) -> Optional[str]:
+        """Extract email from lawyer's website/profile page"""
+        if not website_url:
+            return None
+        
+        # Use Avvo scraper for Avvo profile pages
+        if 'avvo.com' in website_url:
+            return self.avvo_scraper.extract_email_from_profile(website_url)
+        
+        # For other websites, try basic email extraction
+        try:
+            response = self.session.get(website_url, timeout=15)
+            response.raise_for_status()
+            
+            # Look for email patterns
+            email_pattern = r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b'
+            emails = re.findall(email_pattern, response.text)
+            
+            if emails:
+                # Filter out common non-lawyer emails
+                filtered_emails = [email for email in emails 
+                                 if not any(skip in email.lower() for skip in 
+                                          ['noreply', 'no-reply', 'admin', 'support', 'info@avvo'])]
+                if filtered_emails:
+                    return filtered_emails[0]
+            
+        except Exception as e:
+            logging.warning(f"Error extracting email from {website_url}: {e}")
+        
+        return None
