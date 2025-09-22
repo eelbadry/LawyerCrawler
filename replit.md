@@ -8,12 +8,19 @@ The Immigration Lawyer Scraper is a Python-based web scraping application design
 
 Preferred communication style: Simple, everyday language.
 
+## Recent Changes
+
+### September 22, 2025
+- **Enhanced Deduplication**: Fixed deduplication logic to use email addresses instead of name+organization combinations, eliminating duplicate lawyers appearing across multiple cities (reduced from 52 duplicate entries to 3 unique lawyers)
+- **Address Collection**: Added Address field to all data structures and providers, enabling collection of lawyer mailing addresses in CSV output
+- **Improved Data Quality**: Clean lawyer data with proper deduplication across all 30 locations, ensuring each lawyer appears only once regardless of practice locations
+
 ## System Architecture
 
 ### Core Architecture
 The application follows a modular, provider-based architecture with clear separation of concerns:
 
-**Main Controller (`scraper_core.py`)**: Central orchestrator that manages the scraping workflow, coordinates between different providers, handles data deduplication, and manages output generation.
+**Main Controller (`scraper_core.py`)**: Central orchestrator that manages the scraping workflow, coordinates between different providers, handles email-based data deduplication, and manages output generation.
 
 **Provider Pattern (`data_providers.py`)**: Abstract base class system that allows pluggable data sources. Each provider implements standardized methods for searching lawyers, enabling easy addition of new directory websites without modifying core logic.
 
@@ -24,7 +31,7 @@ The system processes data in a structured workflow:
 
 1. **Location Prioritization**: Uses Census Bureau API to fetch household income data and rank cities by economic indicators before scraping
 2. **Multi-Provider Scraping**: Iterates through enabled providers to collect lawyer data from multiple sources
-3. **Deduplication**: Maintains persistent deduplication using in-memory sets to prevent duplicate lawyer entries across runs
+3. **Deduplication**: Maintains persistent email-based deduplication using in-memory sets to prevent duplicate lawyer entries across runs and multiple cities
 4. **Output Generation**: Exports results to structured CSV format with standardized columns
 
 ### Web Scraping Strategy
@@ -64,4 +71,4 @@ The application implements robust scraping practices:
 ### Input/Output Files
 - **sites-to-scrape.csv**: List of target websites for scraping
 - **locations-of-interest.csv**: Cities and states to search (pre-populated with top 20 cities in NC and NY)
-- **lawyers-scraped.csv**: Output file containing structured lawyer data with deduplication
+- **lawyers-scraped.csv**: Output file containing structured lawyer data with email-based deduplication, including fields: Name, Organization Name, Phone Number, Email Address, Website, Address, Location
