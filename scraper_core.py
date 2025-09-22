@@ -61,10 +61,16 @@ class LawyerScraper:
             with open('lawyers-scraped.csv', 'r', newline='', encoding='utf-8') as file:
                 reader = csv.DictReader(file)
                 for row in reader:
-                    # Create a unique key based on email address
-                    email_key = row.get('Email Address', '').strip().lower()
-                    if email_key:
-                        self.existing_lawyers.add(email_key)
+                    # Generate proper dedup key using same logic as get_dedup_key method
+                    lawyer_data = {
+                        'Email Address': row.get('Email Address', ''),
+                        'Name': row.get('Name', ''),
+                        'Phone Number': row.get('Phone Number', ''),
+                        'Website': row.get('Website', ''),
+                        'Organization Name': row.get('Organization Name', '')
+                    }
+                    dedup_key = self.get_dedup_key(lawyer_data)
+                    self.existing_lawyers.add(dedup_key)
                     self.scraped_lawyers.append(row)
             logging.info(f"Loaded {len(self.existing_lawyers)} existing lawyers for deduplication")
         except FileNotFoundError:
@@ -72,20 +78,47 @@ class LawyerScraper:
         except Exception as e:
             logging.error(f"Error loading existing data: {e}")
     
-    def is_duplicate(self, email: str) -> bool:
-        """Check if a lawyer is already in our dataset by email address"""
-        if not email or email.strip().lower() == 'email not found':
-            return False  # If no email, don't consider it a duplicate
-        email_key = email.strip().lower()
-        return email_key in self.existing_lawyers
+    def get_dedup_key(self, lawyer_data: Dict[str, str]) -> str:
+        """Generate a deduplication key using multiple strategies"""
+        email = lawyer_data.get('Email Address', '')
+        name = lawyer_data.get('Name', '').lower().strip()
+        phone = lawyer_data.get('Phone Number', '').strip()
+        profile_url = lawyer_data.get('Website', '')
+        
+        # Priority order for dedup keys:
+        # 1. Email (if not "email not found")
+        # 2. Name + Phone (if phone exists)
+        # 3. Profile URL (if exists)
+        # 4. Name + Organization (fallback)
+        
+        if email != 'email not found' and email.strip():
+            return f"email_{email.lower().strip()}"
+        elif phone and phone != '':
+            return f"name_phone_{name}_{phone}"
+        elif profile_url and profile_url.strip():
+            # Extract lawyer ID from profile URL for dedup
+            import re
+            url_match = re.search(r'/lawyer/([^/]+)$', profile_url)
+            if url_match:
+                return f"profile_{url_match.group(1)}"
+            else:
+                return f"url_{profile_url.lower().strip()}"
+        else:
+            # Fallback to name + organization
+            org = lawyer_data.get('Organization Name', '').lower().strip()
+            return f"name_org_{name}_{org}"
+    
+    def is_duplicate(self, lawyer_data: Dict[str, str]) -> bool:
+        """Check if a lawyer is already in our dataset using multiple dedup strategies"""
+        dedup_key = self.get_dedup_key(lawyer_data)
+        return dedup_key in self.existing_lawyers
     
     def add_lawyer(self, lawyer_data: Dict[str, str]):
         """Add a lawyer to our dataset if not duplicate"""
-        email = lawyer_data.get('Email Address', '')
-        if not self.is_duplicate(email):
-            # Add email to existing set for deduplication
-            if email and email.strip().lower() != 'email not found':
-                self.existing_lawyers.add(email.strip().lower())
+        if not self.is_duplicate(lawyer_data):
+            # Add dedup key to existing set for future deduplication
+            dedup_key = self.get_dedup_key(lawyer_data)
+            self.existing_lawyers.add(dedup_key)
             self.scraped_lawyers.append(lawyer_data)
             return True
         return False

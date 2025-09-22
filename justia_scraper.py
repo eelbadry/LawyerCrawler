@@ -108,10 +108,20 @@ class JustiaScraper:
                     phone_element = phone_text_elem
             
             if phone_element:
-                phone_text = str(phone_element)
-                phone_match = re.search(r'\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}', phone_text)
-                if phone_match:
-                    lawyer_data['Phone Number'] = phone_match.group(0)
+                if hasattr(phone_element, 'get') and phone_element.get('href'):
+                    # It's a tel: link - extract phone from href
+                    tel_href = phone_element.get('href', '')
+                    digits = re.sub(r'\D', '', tel_href)  # Remove non-digits
+                    if len(digits) == 10:  # US phone number
+                        lawyer_data['Phone Number'] = f"({digits[:3]}) {digits[3:6]}-{digits[6:]}"
+                    elif len(digits) == 11 and digits[0] == '1':  # US with country code
+                        lawyer_data['Phone Number'] = f"({digits[1:4]}) {digits[4:7]}-{digits[7:]}"
+                else:
+                    # It's text content
+                    phone_text = str(phone_element)
+                    phone_match = re.search(r'\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}', phone_text)
+                    if phone_match:
+                        lawyer_data['Phone Number'] = phone_match.group(0)
             
             # Extract profile URL/website - use the main lawyer profile link
             profile_link = lawyer_element.find('a', href=re.compile(r'/lawyer/.*'))
@@ -156,12 +166,67 @@ class JustiaScraper:
                 # Use name as organization if no organization found
                 if not lawyer_data['Organization Name']:
                     lawyer_data['Organization Name'] = lawyer_data['Name']
+                
+                # If missing phone or address, try to fetch from profile page
+                if (not lawyer_data['Phone Number'] or not lawyer_data['Address']) and lawyer_data['Website']:
+                    self.fetch_missing_profile_data(lawyer_data)
+                
                 return lawyer_data
             
         except Exception as e:
             logging.warning(f"Error extracting lawyer data: {e}")
         
         return None
+    
+    def fetch_missing_profile_data(self, lawyer_data: Dict[str, str]):
+        """Fetch missing phone/address data from lawyer's profile page"""
+        try:
+            profile_url = lawyer_data['Website']
+            if not profile_url:
+                return
+                
+            logging.info(f"Fetching profile data from {profile_url}")
+            time.sleep(1)  # Brief delay to be respectful
+            response = self.session.get(profile_url, timeout=15)
+            
+            if response.status_code == 200:
+                soup = BeautifulSoup(response.content, 'html.parser')
+                
+                # Extract phone if missing
+                if not lawyer_data['Phone Number']:
+                    tel_link = soup.find('a', href=re.compile(r'tel:'))
+                    if tel_link:
+                        tel_href = tel_link.get('href', '')
+                        digits = re.sub(r'\D', '', tel_href)
+                        if len(digits) == 10:
+                            lawyer_data['Phone Number'] = f"({digits[:3]}) {digits[3:6]}-{digits[6:]}"
+                            logging.info(f"Found phone: {lawyer_data['Phone Number']}")
+                
+                # Extract address if missing - use same patterns as listing page for consistency
+                if not lawyer_data['Address']:
+                    page_text = soup.get_text()
+                    
+                    # Use the same comprehensive address patterns from extract_lawyer_data method
+                    address_patterns = [
+                        # Pattern for address with pipe separator: "5540 Centerview Drive | Suite 200 Raleigh, NC 27606"
+                        r'\d+\s+[A-Za-z\s]+(?:Drive|Dr|Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Way|Lane|Ln|Court|Ct|Circle|Cir|Plaza|Plz|Parkway|Pkwy)\s*[|,]\s*(?:Suite|Ste\.?|Unit|#)?\s*\w*\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?',
+                        # Standard address format: "123 Main Street, City, ST 12345"
+                        r'\d+\s+[A-Za-z\s]+(?:Drive|Dr|Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Way|Lane|Ln|Court|Ct|Circle|Cir|Plaza|Plz|Parkway|Pkwy)\s*,?\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?',
+                        # Address with suite/unit: "123 Main St, Suite 200, City, ST 12345" 
+                        r'\d+\s+[A-Za-z\s]+(?:Drive|Dr|Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Way|Lane|Ln|Court|Ct|Circle|Cir|Plaza|Plz|Parkway|Pkwy),?\s*(?:Suite|Ste\.?|Unit|#)\s*\w+,?\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?'
+                    ]
+                    
+                    for pattern in address_patterns:
+                        address_match = re.search(pattern, page_text, re.IGNORECASE)
+                        if address_match:
+                            address = address_match.group(0).strip()
+                            address = re.sub(r'\s*\|\s*', ', ', address)  # Replace | with comma
+                            lawyer_data['Address'] = address
+                            logging.info(f"Found address: {address}")
+                            break
+                        
+        except Exception as e:
+            logging.warning(f"Error fetching profile data: {e}")
     
     def scrape_page(self, url: str, location: str) -> List[Dict[str, str]]:
         """Scrape a single page of Justia results"""
