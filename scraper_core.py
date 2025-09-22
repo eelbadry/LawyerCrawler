@@ -52,9 +52,10 @@ class LawyerScraper:
             with open('lawyers-scraped.csv', 'r', newline='', encoding='utf-8') as file:
                 reader = csv.DictReader(file)
                 for row in reader:
-                    # Create a unique key based on name and organization
-                    key = f"{row['Name'].strip().lower()}|{row['Organization Name'].strip().lower()}"
-                    self.existing_lawyers.add(key)
+                    # Create a unique key based on email address
+                    email_key = row.get('Email Address', '').strip().lower()
+                    if email_key:
+                        self.existing_lawyers.add(email_key)
                     self.scraped_lawyers.append(row)
             logging.info(f"Loaded {len(self.existing_lawyers)} existing lawyers for deduplication")
         except FileNotFoundError:
@@ -62,16 +63,20 @@ class LawyerScraper:
         except Exception as e:
             logging.error(f"Error loading existing data: {e}")
     
-    def is_duplicate(self, name: str, organization: str) -> bool:
-        """Check if a lawyer is already in our dataset"""
-        key = f"{name.strip().lower()}|{organization.strip().lower()}"
-        return key in self.existing_lawyers
+    def is_duplicate(self, email: str) -> bool:
+        """Check if a lawyer is already in our dataset by email address"""
+        if not email or email.strip().lower() == 'email not found':
+            return False  # If no email, don't consider it a duplicate
+        email_key = email.strip().lower()
+        return email_key in self.existing_lawyers
     
     def add_lawyer(self, lawyer_data: Dict[str, str]):
         """Add a lawyer to our dataset if not duplicate"""
-        if not self.is_duplicate(lawyer_data['Name'], lawyer_data['Organization Name']):
-            key = f"{lawyer_data['Name'].strip().lower()}|{lawyer_data['Organization Name'].strip().lower()}"
-            self.existing_lawyers.add(key)
+        email = lawyer_data.get('Email Address', '')
+        if not self.is_duplicate(email):
+            # Add email to existing set for deduplication
+            if email and email.strip().lower() != 'email not found':
+                self.existing_lawyers.add(email.strip().lower())
             self.scraped_lawyers.append(lawyer_data)
             return True
         return False
@@ -82,7 +87,7 @@ class LawyerScraper:
             logging.warning("No data to save")
             return
             
-        fieldnames = ['Name', 'Organization Name', 'Phone Number', 'Email Address', 'Website', 'Location']
+        fieldnames = ['Name', 'Organization Name', 'Phone Number', 'Email Address', 'Website', 'Address', 'Location']
         
         with open('lawyers-scraped.csv', 'w', newline='', encoding='utf-8') as file:
             writer = csv.DictWriter(file, fieldnames=fieldnames)

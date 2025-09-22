@@ -55,6 +55,7 @@ class AvvoScraper:
                 'Phone Number': '',
                 'Email Address': 'email not found',
                 'Website': '',
+                'Address': '',
                 'Location': location
             }
             
@@ -85,6 +86,21 @@ class AvvoScraper:
                 if profile_url and not profile_url.startswith('http'):
                     profile_url = urljoin(self.base_url, profile_url)
                 lawyer_data['Website'] = profile_url
+            
+            # Extract address information
+            # Look for address patterns in the element text
+            element_text = lawyer_element.get_text()
+            address_patterns = [
+                r'\d+\s+[A-Za-z\s]+(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Way|Lane|Ln|Court|Ct|Circle|Cir|Plaza|Plz)\s*(?:,\s*Suite\s*\d+)?\s*,\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}',
+                r'\d+\s+[A-Za-z\s]+,\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}',
+                r'[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}'
+            ]
+            
+            for pattern in address_patterns:
+                address_match = re.search(pattern, element_text)
+                if address_match:
+                    lawyer_data['Address'] = address_match.group(0).strip()
+                    break
             
             # Only return if we have at least a name
             if lawyer_data['Name']:

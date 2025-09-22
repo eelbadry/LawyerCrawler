@@ -38,6 +38,7 @@ class MockDataProvider(LawyerDataProvider):
                 "Phone Number": "(919) 555-0123",
                 "Email Address": "sarah@johnsonimmigration.com",
                 "Website": "https://johnsonimmigration.com",
+                "Address": "123 Main Street, Suite 100, Raleigh, NC 27601",
             },
             {
                 "Name": "Michael Chen",
@@ -45,6 +46,7 @@ class MockDataProvider(LawyerDataProvider):
                 "Phone Number": "(919) 555-0456",
                 "Email Address": "mchen@chenlaw.com",
                 "Website": "https://chenlaw.com",
+                "Address": "456 Oak Avenue, Suite 200, Durham, NC 27707",
             },
             {
                 "Name": "Maria Rodriguez",
@@ -52,6 +54,7 @@ class MockDataProvider(LawyerDataProvider):
                 "Phone Number": "(919) 555-0789",
                 "Email Address": "maria@rodriguezlegal.com",
                 "Website": "https://rodriguezlegal.com",
+                "Address": "789 Pine Street, Charlotte, NC 28202",
             }
         ]
     
@@ -75,8 +78,8 @@ class MockDataProvider(LawyerDataProvider):
         for i in range(num_lawyers):
             lawyer = self.sample_lawyers[i].copy()
             lawyer["Location"] = location
-            # Add some variation to make each location unique
-            lawyer["Name"] = f"{lawyer['Name']} (practicing in {city})"
+            # Keep the original name for proper deduplication by email
+            # Remove the "practicing in" text that was causing deduplication issues
             lawyers.append(lawyer)
         
         logging.info(f"Mock provider returned {len(lawyers)} lawyers for {location}")
