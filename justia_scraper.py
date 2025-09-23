@@ -167,9 +167,15 @@ class JustiaScraper:
                 if not lawyer_data['Organization Name']:
                     lawyer_data['Organization Name'] = lawyer_data['Name']
                 
-                # If missing phone or address, try to fetch from profile page
-                if (not lawyer_data['Phone Number'] or not lawyer_data['Address']) and lawyer_data['Website']:
-                    self.fetch_missing_profile_data(lawyer_data)
+                # Always try to fetch missing data from profile page for completeness
+                if lawyer_data['Website']:
+                    # Check if we need to fetch missing data
+                    needs_phone = not lawyer_data['Phone Number'] or lawyer_data['Phone Number'].strip() == ''
+                    needs_address = not lawyer_data['Address'] or lawyer_data['Address'].strip() == ''
+                    
+                    if needs_phone or needs_address:
+                        logging.debug(f"Fetching missing data for {lawyer_data['Name']} - needs_phone: {needs_phone}, needs_address: {needs_address}")
+                        self.fetch_missing_profile_data(lawyer_data)
                 
                 return lawyer_data
             
@@ -202,18 +208,18 @@ class JustiaScraper:
                             lawyer_data['Phone Number'] = f"({digits[:3]}) {digits[3:6]}-{digits[6:]}"
                             logging.info(f"Found phone: {lawyer_data['Phone Number']}")
                 
-                # Extract address if missing - use same patterns as listing page for consistency
-                if not lawyer_data['Address']:
+                # Extract address if missing - use same patterns as listing page for consistency  
+                if not lawyer_data['Address'] or lawyer_data['Address'].strip() == '':
                     page_text = soup.get_text()
                     
-                    # Use the same comprehensive address patterns from extract_lawyer_data method
+                    # Fixed address patterns to include periods (for "N. Salem")
                     address_patterns = [
                         # Pattern for address with pipe separator: "5540 Centerview Drive | Suite 200 Raleigh, NC 27606"
-                        r'\d+\s+[A-Za-z\s]+(?:Drive|Dr|Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Way|Lane|Ln|Court|Ct|Circle|Cir|Plaza|Plz|Parkway|Pkwy)\s*[|,]\s*(?:Suite|Ste\.?|Unit|#)?\s*\w*\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?',
+                        r'\d+\s+[A-Za-z\s\.]+(?:Drive|Dr|Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Way|Lane|Ln|Court|Ct|Circle|Cir|Plaza|Plz|Parkway|Pkwy)\s*[|,]\s*(?:Suite|Ste\.?|Unit|#)?\s*\w*\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?',
                         # Standard address format: "123 Main Street, City, ST 12345"
-                        r'\d+\s+[A-Za-z\s]+(?:Drive|Dr|Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Way|Lane|Ln|Court|Ct|Circle|Cir|Plaza|Plz|Parkway|Pkwy)\s*,?\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?',
+                        r'\d+\s+[A-Za-z\s\.]+(?:Drive|Dr|Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Way|Lane|Ln|Court|Ct|Circle|Cir|Plaza|Plz|Parkway|Pkwy)\s*,?\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?',
                         # Address with suite/unit: "123 Main St, Suite 200, City, ST 12345" 
-                        r'\d+\s+[A-Za-z\s]+(?:Drive|Dr|Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Way|Lane|Ln|Court|Ct|Circle|Cir|Plaza|Plz|Parkway|Pkwy),?\s*(?:Suite|Ste\.?|Unit|#)\s*\w+,?\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?'
+                        r'\d+\s+[A-Za-z\s\.]+(?:Drive|Dr|Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Way|Lane|Ln|Court|Ct|Circle|Cir|Plaza|Plz|Parkway|Pkwy),?\s*(?:Suite|Ste\.?|Unit|#)\s*\w+,?\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?'
                     ]
                     
                     for pattern in address_patterns:
@@ -273,8 +279,8 @@ class JustiaScraper:
             
             logging.info(f"Found {len(lawyer_containers)} unique lawyer containers")
             
-            # Extract data from each container
-            for container in lawyer_containers[:20]:  # Limit to first 20 results
+            # Extract data from each container - increased limit to capture more lawyers  
+            for container in lawyer_containers[:75]:  # Increased from 40 to 75 to catch Ravi Manne at position 68
                 lawyer_data = self.extract_lawyer_data(container, location)
                 if lawyer_data:
                     lawyers.append(lawyer_data)
