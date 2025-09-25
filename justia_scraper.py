@@ -197,6 +197,7 @@ class JustiaScraper:
             if not profile_url:
                 return
                 
+            # Always fetch profile data for address extraction (addresses are typically only on profile pages)
             logging.info(f"Fetching profile data from {profile_url}")
             time.sleep(1)  # Brief delay to be respectful
             response = self.session.get(profile_url, timeout=15)
@@ -207,49 +208,52 @@ class JustiaScraper:
                 # Extract phone if missing
                 if not lawyer_data['Phone Number']:
                     tel_link = soup.find('a', href=re.compile(r'tel:'))
-                    if tel_link:
-                        tel_href = tel_link.get('href', '')
+                    if tel_link and tel_link.get('href'):
+                        tel_href = str(tel_link.get('href', ''))
                         digits = re.sub(r'\D', '', tel_href)
                         if len(digits) == 10:
                             lawyer_data['Phone Number'] = f"({digits[:3]}) {digits[3:6]}-{digits[6:]}"
                             logging.info(f"Found phone: {lawyer_data['Phone Number']}")
                 
-                # Extract address if missing - use same comprehensive patterns as listing page for consistency  
-                if not lawyer_data['Address'] or lawyer_data['Address'].strip() == '':
-                    page_text = soup.get_text()
-                    
-                    # Mirror the comprehensive patterns from listing extraction for consistency
-                    address_patterns = [
-                        # 1. Suite with standard street type (with pipe separator): "5540 Centerview Drive | Suite 200 Raleigh, NC 27606"
-                        r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?))\s*\|\s*(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s*([A-Za-z\s]+),\s*([A-Z]{2})\s*(\d{5}(?:-\d{4})?)',
-                        # 2. Suite with standard street type (comma-separated): "126 N. Salem Street, Suite 204, Apex, NC 27502"
-                        r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?))\s*,\s*(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s*[\s,]*([A-Za-z\s]+),\s*([A-Z]{2})\s*(\d{5}(?:-\d{4})?)',
-                        # 3. Standard street type with optional comma: "410 North Boylan Ave Raleigh, NC 27603" or "123 Main St, City, ST ZIP"
-                        r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?))\s*,?\s*([A-Za-z\s]+),\s*([A-Z]{2})\s*(\d{5}(?:-\d{4})?)',
-                        # 4. Special suffix-less street names: "1400 Crescent Green, Cary, NC 27518"
-                        r'(\d+\s+[A-Za-z\.\s]+(?:Green|Park|Place|Commons|Center|Square|Point|Ridge|Heights|Hills|Grove|Glen|Creek|Valley|Woods|Lakes|Gardens?))\s*,?\s*([A-Za-z\s]+),\s*([A-Z]{2})\s*(\d{5}(?:-\d{4})?)',
-                        # 5. PO Box format: "PO Box 123, Raleigh, NC 27601"
-                        r'(P\.?O\.?\s*Box\s+\d+)\s*,\s*([A-Za-z\s]+),\s*([A-Z]{2})\s*(\d{5}(?:-\d{4})?)',
-                        # 6. Generic fallback for any street pattern (last resort to avoid false positives)
-                        r'(\d+\s+[A-Za-z\.\s\-]{4,})\s*,\s*([A-Za-z\s]+),\s*([A-Z]{2})\s*(\d{5}(?:-\d{4})?)'
-                    ]
-                    
-                    for pattern in address_patterns:
-                        address_match = re.search(pattern, page_text, re.IGNORECASE)
-                        if address_match:
-                            # Clean up the address with improved separator handling (same as listing)
-                            address_str = address_match.group(0).strip()
-                            # Replace pipe separators with commas for better formatting
-                            address_str = re.sub(r'\s*\|\s*', ', ', address_str)
-                            # Normalize suite/unit formatting
-                            address_str = re.sub(r'\b(Ste|Suite|Unit|#)\.?\s*', 'Suite ', address_str, flags=re.IGNORECASE)
-                            # Fix missing separators: "Suite 215Charlotte" -> "Suite 215, Charlotte"
-                            address_str = re.sub(r'(Suite\s+\d+)([A-Za-z])', r'\1, \2', address_str)
-                            # Fix missing space after suite number: "Suite215" -> "Suite 215"
-                            address_str = re.sub(r'Suite(\d+)', r'Suite \1', address_str)
-                            lawyer_data['Address'] = address_str
-                            logging.info(f"Found address: {address_str}")
-                            break
+                # ALWAYS extract address from profile page (addresses are typically only available here)
+                page_text = soup.get_text()
+                
+                # Targeted patterns for Justia's malformed address formats
+                address_patterns = [
+                    # 1. Justia malformed format: "126 N. Salem Street, Suite 204 Apex, NC 27502US" (missing comma before city)
+                    r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?))\s*,\s*(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s+([A-Za-z\s]+),\s*([A-Z]{2})\s*(\d{5}(?:-\d{4})?)\s*(?:US|United States)?',
+                    # 2. Justia malformed format: "1400 Crescent Green Cary, NC 27518US" (no comma before city, US suffix)
+                    r'(\d+\s+[A-Za-z\.\s]+(?:Green|Park|Place|Commons|Center|Square|Point|Ridge|Heights|Hills|Grove|Glen|Creek|Valley|Woods|Lakes|Gardens?))\s+([A-Za-z\s]+),\s*([A-Z]{2})\s*(\d{5}(?:-\d{4})?)\s*(?:US|United States)?',
+                    # 3. Standard well-formatted suite: "126 N. Salem Street, Suite 204, Apex, NC 27502"
+                    r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?))\s*,\s*(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s*,\s*([A-Za-z\s]+),\s*([A-Z]{2})\s*(\d{5}(?:-\d{4})?)',
+                    # 4. Well-formatted suffix-less street names: "1400 Crescent Green, Cary, NC 27518"
+                    r'(\d+\s+[A-Za-z\.\s]+(?:Green|Park|Place|Commons|Center|Square|Point|Ridge|Heights|Hills|Grove|Glen|Creek|Valley|Woods|Lakes|Gardens?))\s*,\s*([A-Za-z\s]+),\s*([A-Z]{2})\s*(\d{5}(?:-\d{4})?)',
+                    # 5. Standard street with optional comma: "410 North Boylan Ave Raleigh, NC 27603"
+                    r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?))\s*,?\s*([A-Za-z\s]+),\s*([A-Z]{2})\s*(\d{5}(?:-\d{4})?)',
+                    # 6. Pipe separator format: "5540 Centerview Drive | Suite 200 Raleigh, NC 27606"
+                    r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?))\s*\|\s*(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s*([A-Za-z\s]+),\s*([A-Z]{2})\s*(\d{5}(?:-\d{4})?)',
+                    # 7. PO Box format: "PO Box 123, Raleigh, NC 27601"
+                    r'(P\.?O\.?\s*Box\s+\d+)\s*,\s*([A-Za-z\s]+),\s*([A-Z]{2})\s*(\d{5}(?:-\d{4})?)'
+                ]
+                
+                for pattern in address_patterns:
+                    address_match = re.search(pattern, page_text, re.IGNORECASE)
+                    if address_match:
+                        # Clean up the address with Justia-specific formatting fixes
+                        address_str = address_match.group(0).strip()
+                        # Remove trailing country codes: "27502US" -> "27502"
+                        address_str = re.sub(r'(\d{5}(?:-\d{4})?)\s*(?:US|United States)\s*$', r'\1', address_str)
+                        # Fix missing comma before city: "Suite 204 Apex" -> "Suite 204, Apex"
+                        address_str = re.sub(r'(Suite\s+\d+)\s+([A-Za-z])', r'\1, \2', address_str)
+                        # Replace pipe separators with commas for better formatting
+                        address_str = re.sub(r'\s*\|\s*', ', ', address_str)
+                        # Normalize suite/unit formatting
+                        address_str = re.sub(r'\b(Ste|Suite|Unit|#)\.?\s*', 'Suite ', address_str, flags=re.IGNORECASE)
+                        # Fix missing space after suite number: "Suite215" -> "Suite 215"
+                        address_str = re.sub(r'Suite(\d+)', r'Suite \1', address_str)
+                        lawyer_data['Address'] = address_str
+                        logging.info(f"Found address: {address_str}")
+                        break
                         
         except Exception as e:
             logging.warning(f"Error fetching profile data: {e}")
