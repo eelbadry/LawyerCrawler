@@ -237,30 +237,35 @@ class JustiaScraper:
         """Extract all addresses from profile page text using comprehensive patterns"""
         addresses = []
         
-        # Targeted patterns for Justia's malformed address formats
+        # Updated patterns to capture complete addresses including suite numbers
         address_patterns = [
-            # 1. Justia malformed format: "126 N. Salem Street, Suite 204 Apex, NC 27502US" (missing comma before city)
-            r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?))\s*,\s*(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s+([A-Za-z\s]+),\s*([A-Z]{2})\s*(\d{5}(?:-\d{4})?)\s*(?:US|United States)?',
-            # 2. Justia malformed format: "1400 Crescent Green Cary, NC 27518US" (no comma before city, US suffix)
-            r'(\d+\s+[A-Za-z\.\s]+(?:Green|Park|Place|Commons|Center|Square|Point|Ridge|Heights|Hills|Grove|Glen|Creek|Valley|Woods|Lakes|Gardens?))\s+([A-Za-z\s]+),\s*([A-Z]{2})\s*(\d{5}(?:-\d{4})?)\s*(?:US|United States)?',
-            # 3. Standard well-formatted suite: "126 N. Salem Street, Suite 204, Apex, NC 27502"
-            r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?))\s*,\s*(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s*,\s*([A-Za-z\s]+),\s*([A-Z]{2})\s*(\d{5}(?:-\d{4})?)',
-            # 4. Well-formatted suffix-less street names: "1400 Crescent Green, Cary, NC 27518"
-            r'(\d+\s+[A-Za-z\.\s]+(?:Green|Park|Place|Commons|Center|Square|Point|Ridge|Heights|Hills|Grove|Glen|Creek|Valley|Woods|Lakes|Gardens?))\s*,\s*([A-Za-z\s]+),\s*([A-Z]{2})\s*(\d{5}(?:-\d{4})?)',
-            # 5. Standard street with optional comma: "410 North Boylan Ave Raleigh, NC 27603"
-            r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?))\s*,?\s*([A-Za-z\s]+),\s*([A-Z]{2})\s*(\d{5}(?:-\d{4})?)',
-            # 6. Pipe separator format: "5540 Centerview Drive | Suite 200 Raleigh, NC 27606"
-            r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?))\s*\|\s*(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s*([A-Za-z\s]+),\s*([A-Z]{2})\s*(\d{5}(?:-\d{4})?)',
-            # 7. PO Box format: "PO Box 123, Raleigh, NC 27601"
-            r'(P\.?O\.?\s*Box\s+\d+)\s*,\s*([A-Za-z\s]+),\s*([A-Z]{2})\s*(\d{5}(?:-\d{4})?)'
+            # 1. Well-formatted suite: "5801 Executive Center Drive, Suite 114, Charlotte, NC 28212"
+            r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?)\s*,\s*(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s*,\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?)',
+            # 2. Malformed suite (missing comma): "126 N. Salem Street, Suite 204 Apex, NC 27502US"
+            r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?)\s*,\s*(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s+[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?(?:\s*(?:US|United States))?)',
+            # 3. Pipe separator suite: "5540 Centerview Drive | Suite 200 Raleigh, NC 27606"
+            r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?)\s*\|\s*(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?)',
+            # 4. Standard street format: "410 North Boylan Ave Raleigh, NC 27603"
+            r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?)\s*,?\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?)',
+            # 5. Special suffix-less streets: "1400 Crescent Green, Cary, NC 27518"
+            r'(\d+\s+[A-Za-z\.\s]+(?:Green|Park|Place|Commons|Center|Square|Point|Ridge|Heights|Hills|Grove|Glen|Creek|Valley|Woods|Lakes|Gardens?)\s*,?\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?(?:\s*(?:US|United States))?)',
+            # 6. Boulevard/Boulevard variant addresses
+            r'(\d+\s+[A-Za-z\.\s]*(?:Jr\.?\s+)?(?:Blvd\.?|Boulevard)\s*[A-Za-z\s]*,?\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?)',
+            # 7. PO Box format
+            r'(P\.?O\.?\s*Box\s+\d+\s*,\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?)'
         ]
         
-        # Find all matches for all patterns
+        # Find all matches for all patterns using full address capture
         for pattern in address_patterns:
             matches = re.findall(pattern, page_text, re.IGNORECASE)
             for match in matches:
-                # Reconstruct address string from regex groups
-                address_str = ' '.join([str(group) for group in match if group]).strip()
+                if isinstance(match, tuple):
+                    # If pattern returns tuple, take the first element (full address)
+                    address_str = match[0].strip()
+                else:
+                    # Single match
+                    address_str = match.strip()
+                
                 if address_str:
                     # Apply normalization
                     normalized_address = self.normalize_address(address_str)
