@@ -241,17 +241,19 @@ class JustiaScraper:
         address_patterns = [
             # 1. Well-formatted suite: "5801 Executive Center Drive, Suite 114, Charlotte, NC 28212"
             r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?)\s*,\s*(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s*,\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?)',
-            # 2. Malformed suite (missing comma): "126 N. Salem Street, Suite 204 Apex, NC 27502US"
+            # 2. Street type with period + space + suite (no comma): "10150 Mallard Creek Rd. Suite 105, Charlotte, NC 28262"
+            r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?)\.\s+(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s*,\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?)',
+            # 3. Malformed suite (missing comma): "126 N. Salem Street, Suite 204 Apex, NC 27502US"
             r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?)\s*,\s*(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s+[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?(?:\s*(?:US|United States))?)',
-            # 3. Pipe separator suite: "5540 Centerview Drive | Suite 200 Raleigh, NC 27606"
+            # 4. Pipe separator suite: "5540 Centerview Drive | Suite 200 Raleigh, NC 27606"
             r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?)\s*\|\s*(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?)',
-            # 4. Standard street format: "410 North Boylan Ave Raleigh, NC 27603"
+            # 5. Standard street format: "410 North Boylan Ave Raleigh, NC 27603"
             r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?)\s*,?\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?)',
-            # 5. Special suffix-less streets: "1400 Crescent Green, Cary, NC 27518"
+            # 6. Special suffix-less streets: "1400 Crescent Green, Cary, NC 27518"
             r'(\d+\s+[A-Za-z\.\s]+(?:Green|Park|Place|Commons|Center|Square|Point|Ridge|Heights|Hills|Grove|Glen|Creek|Valley|Woods|Lakes|Gardens?)\s*,?\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?(?:\s*(?:US|United States))?)',
-            # 6. Boulevard/Boulevard variant addresses
+            # 7. Boulevard/Boulevard variant addresses
             r'(\d+\s+[A-Za-z\.\s]*(?:Jr\.?\s+)?(?:Blvd\.?|Boulevard)\s*[A-Za-z\s]*,?\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?)',
-            # 7. PO Box format
+            # 8. PO Box format
             r'(P\.?O\.?\s*Box\s+\d+\s*,\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?)'
         ]
         
