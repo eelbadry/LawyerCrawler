@@ -114,14 +114,40 @@ class LawyerScraper:
         return dedup_key in self.existing_lawyers
     
     def add_lawyer(self, lawyer_data: Dict[str, str]):
-        """Add a lawyer to our dataset if not duplicate"""
-        if not self.is_duplicate(lawyer_data):
-            # Add dedup key to existing set for future deduplication
-            dedup_key = self.get_dedup_key(lawyer_data)
+        """Add a lawyer to our dataset if not duplicate, or merge improved fields into existing entry"""
+        dedup_key = self.get_dedup_key(lawyer_data)
+        
+        if dedup_key not in self.existing_lawyers:
+            # New lawyer - add normally
             self.existing_lawyers.add(dedup_key)
             self.scraped_lawyers.append(lawyer_data)
             return True
-        return False
+        else:
+            # Duplicate found - merge any improved fields into existing entry
+            existing_lawyer = None
+            for i, existing in enumerate(self.scraped_lawyers):
+                if self.get_dedup_key(existing) == dedup_key:
+                    existing_lawyer = self.scraped_lawyers[i]
+                    break
+            
+            if existing_lawyer:
+                # Merge fields that are newly populated or improved
+                fields_to_merge = ['Phone Number', 'Email Address', 'Address', 'Website']
+                updated = False
+                
+                for field in fields_to_merge:
+                    new_value = lawyer_data.get(field, '').strip()
+                    existing_value = existing_lawyer.get(field, '').strip()
+                    
+                    # Update if new value is better (not empty, not placeholder)
+                    if (new_value and new_value != 'email not found' and 
+                        (not existing_value or existing_value == 'email not found')):
+                        logging.info(f"Updating {field} for {existing_lawyer['Name']}: '{existing_value}' -> '{new_value}'")
+                        existing_lawyer[field] = new_value
+                        updated = True
+                
+                return updated
+            return False
     
     def save_data(self):
         """Save all scraped data to CSV"""
