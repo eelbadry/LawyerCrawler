@@ -243,17 +243,21 @@ class JustiaScraper:
             r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?)\s*,\s*(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s*,\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?)',
             # 2. Street type with period + space + suite (no comma): "10150 Mallard Creek Rd. Suite 105, Charlotte, NC 28262"
             r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?)\.\s+(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s*,\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?)',
-            # 3. Malformed suite (missing comma): "126 N. Salem Street, Suite 204 Apex, NC 27502US"
+            # 3. Missing space before zip: "Charlotte, NC28217" (Alex V Muntean format)
+            r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?)\s*(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s*[A-Za-z\s]+,\s*[A-Z]{2}\d{5}(?:-\d{4})?)',
+            # 4. Multi-line address with suite: reconstruct from components like "205 Regency Executive Park Dr." + "Suite 510" + "Charlotte, NC28217"
+            r'(\d+\s+[A-Za-z\.\s]+(?:Executive|Regency|Colony|Corporate|Business|Office|Industrial|Technology|Science)\s+[A-Za-z\.\s]*(?:Park|Place|Center|Drive|Dr\.?|Road|Rd\.?|Way|Circle|Court|Ct\.?|Avenue|Ave\.?|Boulevard|Blvd\.?|Street|St\.?)\s*(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s*[A-Za-z\s]+,\s*[A-Z]{2}\d{5}(?:-\d{4})?)',
+            # 5. Malformed suite (missing comma): "126 N. Salem Street, Suite 204 Apex, NC 27502US"
             r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?)\s*,\s*(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s+[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?(?:\s*(?:US|United States))?)',
-            # 4. Pipe separator suite: "5540 Centerview Drive | Suite 200 Raleigh, NC 27606"
+            # 6. Pipe separator suite: "5540 Centerview Drive | Suite 200 Raleigh, NC 27606"
             r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?)\s*\|\s*(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?)',
-            # 5. Standard street format: "410 North Boylan Ave Raleigh, NC 27603"
+            # 7. Standard street format with flexible spacing: "410 North Boylan Ave Raleigh, NC 27603"
             r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?)\s*,?\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?)',
-            # 6. Special suffix-less streets: "1400 Crescent Green, Cary, NC 27518"
+            # 8. Special suffix-less streets with flexible spacing: "21 West Colony Place"
             r'(\d+\s+[A-Za-z\.\s]+(?:Green|Park|Place|Commons|Center|Square|Point|Ridge|Heights|Hills|Grove|Glen|Creek|Valley|Woods|Lakes|Gardens?)\s*,?\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?(?:\s*(?:US|United States))?)',
-            # 7. Boulevard/Boulevard variant addresses
+            # 9. Boulevard/Boulevard variant addresses
             r'(\d+\s+[A-Za-z\.\s]*(?:Jr\.?\s+)?(?:Blvd\.?|Boulevard)\s*[A-Za-z\s]*,?\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?)',
-            # 8. PO Box format
+            # 10. PO Box format
             r'(P\.?O\.?\s*Box\s+\d+\s*,\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?)'
         ]
         
