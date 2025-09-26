@@ -270,12 +270,16 @@ class JustiaScraper:
                         data = data[0] if data else {}
                     
                     # Look for address in various JSON-LD structures
-                    address_obj = data.get('address') or data.get('location', {}).get('address')
+                    address_obj = data.get('address') or data.get('location', {}).get('address') or data.get('workLocation', {}).get('address')
                     if address_obj and isinstance(address_obj, dict):
                         street = address_obj.get('streetAddress', '')
                         locality = address_obj.get('addressLocality', '')
                         region = address_obj.get('addressRegion', '')
                         postal = address_obj.get('postalCode', '')
+                        
+                        # Handle streetAddress as either string or array
+                        if isinstance(street, list):
+                            street = ', '.join(street)
                         
                         if street and locality and region and postal:
                             full_address = f"{street}, {locality}, {region} {postal}"
