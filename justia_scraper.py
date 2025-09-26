@@ -5,6 +5,7 @@ Justia is more accessible than Avvo and has 12M+ monthly visitors
 
 import re
 import time
+import json
 import logging
 import requests
 from typing import Dict, List, Optional
@@ -219,9 +220,8 @@ class JustiaScraper:
                             lawyer_data['Phone Number'] = f"({digits[:3]}) {digits[3:6]}-{digits[6:]}"
                             logging.info(f"Found phone: {lawyer_data['Phone Number']}")
                 
-                # ALWAYS extract ALL addresses from profile page for state-aware filtering
-                page_text = soup.get_text()
-                all_addresses = self.extract_all_addresses(page_text)
+                # ALWAYS extract ALL addresses from profile page for state-aware filtering using DOM
+                all_addresses = self.extract_all_addresses(soup)
                 
                 if all_addresses:
                     # Filter addresses to prefer those in the search state
@@ -233,53 +233,135 @@ class JustiaScraper:
         except Exception as e:
             logging.warning(f"Error fetching profile data: {e}")
     
-    def extract_all_addresses(self, page_text: str) -> List[str]:
-        """Extract all addresses from profile page text using comprehensive patterns"""
+    def extract_all_addresses(self, soup) -> List[str]:
+        """Extract addresses using DOM-based structured extraction instead of regex on flattened text"""
         addresses = []
         
-        # Updated patterns to capture complete addresses including suite numbers
-        address_patterns = [
-            # 1. Well-formatted suite: "5801 Executive Center Drive, Suite 114, Charlotte, NC 28212"
-            r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?)\s*,\s*(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s*,\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?)',
-            # 2. Street type with period + space + suite (no comma): "10150 Mallard Creek Rd. Suite 105, Charlotte, NC 28262"
-            r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?)\.\s+(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s*,\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?)',
-            # 3. Missing space before zip: "Charlotte, NC28217" (Alex V Muntean format)
-            r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?)\s*(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s*[A-Za-z\s]+,\s*[A-Z]{2}\d{5}(?:-\d{4})?)',
-            # 4. Multi-line address with suite: reconstruct from components like "205 Regency Executive Park Dr." + "Suite 510" + "Charlotte, NC28217"
-            r'(\d+\s+[A-Za-z\.\s]+(?:Executive|Regency|Colony|Corporate|Business|Office|Industrial|Technology|Science)\s+[A-Za-z\.\s]*(?:Park|Place|Center|Drive|Dr\.?|Road|Rd\.?|Way|Circle|Court|Ct\.?|Avenue|Ave\.?|Boulevard|Blvd\.?|Street|St\.?)\s*(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s*[A-Za-z\s]+,\s*[A-Z]{2}\d{5}(?:-\d{4})?)',
-            # 5. Malformed suite (missing comma): "126 N. Salem Street, Suite 204 Apex, NC 27502US"
-            r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?)\s*,\s*(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s+[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?(?:\s*(?:US|United States))?)',
-            # 6. Pipe separator suite: "5540 Centerview Drive | Suite 200 Raleigh, NC 27606"
-            r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?)\s*\|\s*(?:Suite|Ste\.?|Unit|#)\s*[\w\d]+\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?)',
-            # 7. Standard street format with flexible spacing: "410 North Boylan Ave Raleigh, NC 27603"
-            r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?)\s*,?\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?)',
-            # 8. Special suffix-less streets with flexible spacing: "21 West Colony Place"
-            r'(\d+\s+[A-Za-z\.\s]+(?:Green|Park|Place|Commons|Center|Square|Point|Ridge|Heights|Hills|Grove|Glen|Creek|Valley|Woods|Lakes|Gardens?)\s*,?\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?(?:\s*(?:US|United States))?)',
-            # 9. Boulevard/Boulevard variant addresses
-            r'(\d+\s+[A-Za-z\.\s]*(?:Jr\.?\s+)?(?:Blvd\.?|Boulevard)\s*[A-Za-z\s]*,?\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?)',
-            # 10. PO Box format
-            r'(P\.?O\.?\s*Box\s+\d+\s*,\s*[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?)'
-        ]
-        
-        # Find all matches for all patterns using full address capture
-        for pattern in address_patterns:
-            matches = re.findall(pattern, page_text, re.IGNORECASE)
-            for match in matches:
-                if isinstance(match, tuple):
-                    # If pattern returns tuple, take the first element (full address)
-                    address_str = match[0].strip()
-                else:
-                    # Single match
-                    address_str = match.strip()
+        # Method 1: Parse structured microdata elements (schema.org)
+        try:
+            # Look for address containers with microdata
+            address_containers = soup.find_all(['div', 'span'], attrs={'itemtype': re.compile(r'.*PostalAddress.*', re.I)}) or \
+                               soup.find_all(['div', 'span'], attrs={'itemprop': re.compile(r'.*address.*', re.I)})
+            
+            for container in address_containers:
+                street = container.find(['span', 'div'], attrs={'itemprop': 'streetAddress'})
+                locality = container.find(['span', 'div'], attrs={'itemprop': 'addressLocality'})
+                region = container.find(['span', 'div'], attrs={'itemprop': 'addressRegion'})
+                postal = container.find(['span', 'div'], attrs={'itemprop': 'postalCode'})
                 
-                if address_str:
-                    # Apply normalization
-                    normalized_address = self.normalize_address(address_str)
-                    if normalized_address and normalized_address not in addresses:
-                        addresses.append(normalized_address)
+                if street and locality and region and postal:
+                    street_text = street.get_text(strip=True)
+                    locality_text = locality.get_text(strip=True)
+                    region_text = region.get_text(strip=True)
+                    postal_text = postal.get_text(strip=True)
+                    
+                    full_address = f"{street_text}, {locality_text}, {region_text} {postal_text}"
+                    addresses.append(full_address)
+        except Exception as e:
+            logging.debug(f"Microdata extraction failed: {e}")
         
-        logging.info(f"Found {len(addresses)} unique addresses: {addresses}")
-        return addresses
+        # Method 2: Parse JSON-LD structured data
+        try:
+            json_scripts = soup.find_all('script', type='application/ld+json')
+            for script in json_scripts:
+                try:
+                    data = json.loads(script.string)
+                    if isinstance(data, list):
+                        data = data[0] if data else {}
+                    
+                    # Look for address in various JSON-LD structures
+                    address_obj = data.get('address') or data.get('location', {}).get('address')
+                    if address_obj and isinstance(address_obj, dict):
+                        street = address_obj.get('streetAddress', '')
+                        locality = address_obj.get('addressLocality', '')
+                        region = address_obj.get('addressRegion', '')
+                        postal = address_obj.get('postalCode', '')
+                        
+                        if street and locality and region and postal:
+                            full_address = f"{street}, {locality}, {region} {postal}"
+                            addresses.append(full_address)
+                except (json.JSONDecodeError, KeyError) as e:
+                    logging.debug(f"JSON-LD parsing failed: {e}")
+        except Exception as e:
+            logging.debug(f"JSON-LD extraction failed: {e}")
+        
+        # Method 3: Parse contact section DOM elements with improved text reconstruction
+        try:
+            # Look for contact sections and address-related classes
+            contact_selectors = [
+                'div[class*="contact"]', 'section[class*="contact"]', 'div[class*="address"]',
+                'div[class*="location"]', '.lawyer-profile-contact', '.contact-info'
+            ]
+            
+            for selector in contact_selectors:
+                sections = soup.select(selector)
+                for section in sections:
+                    # Try to reconstruct addresses from contact block text
+                    text_lines = []
+                    
+                    # Get all text elements, preserving line breaks
+                    for elem in section.find_all(['div', 'span', 'p', 'li', 'br']):
+                        if elem.name == 'br':
+                            text_lines.append('\n')
+                        else:
+                            text = elem.get_text(strip=True)
+                            if text and len(text) > 3:  # Skip very short text
+                                text_lines.append(text)
+                    
+                    # Join and look for address patterns
+                    full_text = ' '.join(text_lines)
+                    
+                    # Look for street addresses followed by city/state/zip
+                    address_matches = re.findall(
+                        r'(\d+\s+[A-Za-z\s\.]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?|Place).*?[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5})', 
+                        full_text, re.IGNORECASE | re.DOTALL
+                    )
+                    
+                    for match in address_matches:
+                        clean_address = re.sub(r'\s+', ' ', match.strip())
+                        if len(clean_address) > 20:  # Reasonable address length
+                            addresses.append(clean_address)
+                            
+        except Exception as e:
+            logging.debug(f"Contact section extraction failed: {e}")
+        
+        # Method 4: Enhanced fallback regex with preserved structure
+        if not addresses:
+            try:
+                # Preserve some structure by replacing <br> with newlines
+                for br in soup.find_all("br"):
+                    br.replace_with("\n")
+                
+                page_text = soup.get_text(separator='\n')
+                
+                # Use comprehensive patterns with preserved line structure
+                patterns = [
+                    # Complete address with suite, allowing for line breaks
+                    r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?|Place).*?(?:Suite|Ste\.?|Unit|#).*?\d+.*?[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5})',
+                    # Standard address without suite
+                    r'(\d+\s+[A-Za-z\.\s]+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Way|Lane|Ln\.?|Court|Ct\.?|Circle|Cir\.?|Plaza|Plz\.?|Parkway|Pkwy\.?|Place).*?[A-Za-z\s]+,\s*[A-Z]{2}\s*\d{5})'
+                ]
+                
+                for pattern in patterns:
+                    matches = re.findall(pattern, page_text, re.IGNORECASE | re.DOTALL)
+                    for match in matches:
+                        # Clean up the address
+                        clean_address = re.sub(r'\s+', ' ', match.strip())
+                        clean_address = re.sub(r'\n+', ' ', clean_address)
+                        if len(clean_address) > 20:  # Reasonable address length
+                            addresses.append(clean_address)
+            except Exception as e:
+                logging.debug(f"Fallback regex extraction failed: {e}")
+        
+        # Apply normalization to all found addresses
+        normalized_addresses = []
+        for addr in addresses:
+            normalized = self.normalize_address(addr)
+            if normalized and normalized not in normalized_addresses:
+                normalized_addresses.append(normalized)
+        
+        logging.info(f"Found {len(normalized_addresses)} unique addresses: {normalized_addresses}")
+        return normalized_addresses
     
     def normalize_address(self, address_str: str) -> str:
         """Apply Justia-specific address normalization and formatting"""
